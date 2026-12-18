@@ -30,6 +30,19 @@ spec:
         app.kubernetes.io/name: python-demo-app
     spec:
       automountServiceAccountToken: false # the app never talks to the Kubernetes API
+      # The image is built for Arm64 (linux/arm64); run it only on Arm64 nodes.
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      # The app's node pool (apppool) is Spot in dev. AKS taints every Spot
+      # node with kubernetes.azure.com/scalesetpriority=spot:NoSchedule, so
+      # only pods that TOLERATE it can run there. (The system pool is tainted
+      # CriticalAddonsOnly, so apppool is the only place the app can go.)
+      # Harmless on Regular nodes (prod), which don't have the taint.
+      tolerations:
+        - key: kubernetes.azure.com/scalesetpriority
+          operator: Equal
+          value: spot
+          effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001 # the "app" user created in the Dockerfile

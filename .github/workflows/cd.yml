@@ -42,26 +42,27 @@ env:
 jobs:
   test:
     name: Tests
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.4.0
     with:
       python-version: "3.13"
 
   lint:
     name: Lint
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.4.0
     with:
       python-version: "3.13"
 
   build:
     name: Build
     needs: [test, lint]
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.4.0
     with:
       image-name: python-demo-app
       context: .
       tag: ${{ github.sha }}
       build-args: |
         GIT_COMMIT=${{ github.sha }}
+      arch: arm64 # AKS nodes are Arm64 (Standard_D2pls_v7); built on a native Arm runner
       save-artifact: true # hand the scanned image to the publish job
 
   publish:
@@ -70,7 +71,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC sign-in to Azure
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-publish.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-publish.yml@v2.4.0
     with:
       environment: dev
       artifact-name: ${{ needs.build.outputs.artifact-name }}
@@ -120,7 +121,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.4.0
     with:
       environment: dev
       resource-group: rg-lopez-dev-eus2
