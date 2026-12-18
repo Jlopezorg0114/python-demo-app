@@ -1,0 +1,11 @@
+# Development dependencies: only for testing (NOT in the image).
+# Includes the runtime ones, so one install gives you everything.
+-r requirements.txt
+pytest==9.2.0
+iniconfig==2.3.1 # used by pytest
+packaging==26.4 # used by pytest
+pluggy==1.7.0 # used by pytest
+Pygments==2.21.0 # used by pytest
+httpx2==2.18.1 # used by FastAPI's TestClient
+httpcore2==2.18.1 # used by httpx2
+truststore==0.10.5 # used by httpx2

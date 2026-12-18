@@ -1,0 +1,84 @@
+# The Deployment keeps 1 copy(ies) ("replicas") of the app running, replaces
+# crashed ones, and rolls out new versions one pod at a time.
+#
+# IMAGE: the pipeline sets the real image after applying this file:
+#   kubectl set image deployment/python-demo-app app=<acr>.azurecr.io/python-demo-app@sha256:...
+# "placeholder" below is only used on the very first apply, for a moment.
+# Later applies keep the image the pipeline set (kubectl's three-way merge
+# only changes fields that changed in this file).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: python-demo-app
+  namespace: demo-app
+  labels:
+    app.kubernetes.io/name: python-demo-app
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: python-demo-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0 # never go below the wanted number of pods
+      maxSurge: 1 # start one new pod, wait until it's ready, then stop an old one
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: python-demo-app
+    spec:
+      automountServiceAccountToken: false # the app never talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001 # the "app" user created in the Dockerfile
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: python-demo-app:placeholder
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: python-demo-app
+          # Requests: what the scheduler reserves on a node.
+          # Limits: the most the container may use (memory over the limit = restart).
+          resources:
+            requests:
+              cpu: 50m # 5% of one CPU
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true # the app writes nothing to disk
+            capabilities:
+              drop: ["ALL"]
+          # Startup: give the app up to 30 s to start before other probes count.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 15
+          # Readiness: only send traffic to the pod while this passes.
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # Liveness: restart the container if this keeps failing.
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp # writable scratch space (the rest is read-only)
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

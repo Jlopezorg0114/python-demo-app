@@ -1,0 +1,36 @@
+# Files Docker must NOT send to the build ("build context"). Keeps the image
+# small, the build fast, and secrets/junk out of the image.
+# The image only needs requirements.txt and app/ (see the Dockerfile).
+
+# Version control and CI
+.git
+.github
+
+# Secrets and local settings: never in an image
+.env
+.env.*
+!.env.example
+
+# Python leftovers and virtual environments
+# "**/" = in ANY folder (a plain "__pycache__/" only matches at the top).
+**/__pycache__/
+**/*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Not needed to RUN the app
+tests/
+k8s/
+docs/
+*.md
+requirements-dev.txt
+pyproject.toml
+Dockerfile
+.dockerignore
+
+# Editor/OS files
+.vscode/
+.idea/
+.DS_Store

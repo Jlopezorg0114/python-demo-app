@@ -1,0 +1,4 @@
+# Tool settings. Dependencies are in requirements.txt / requirements-dev.txt.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

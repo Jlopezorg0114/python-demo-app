@@ -1,0 +1,9 @@
+# A namespace is a folder inside the cluster: the app's objects live in
+# "demo-app", separate from Kubernetes' own system objects.
+# (Files are applied in name order, so the namespace comes first.)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo-app
+  labels:
+    app.kubernetes.io/part-of: python-demo-app
