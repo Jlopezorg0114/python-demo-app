@@ -1,11 +1,14 @@
 # Settings for the app, delivered as ENVIRONMENT VARIABLES (see
 # app/config.py). Change a value here, apply, and restart the pods to use it.
 # Not for secrets: ConfigMaps are plain text.
+# Namespace "default": the pipeline's identity may write ONLY there (AKS RBAC
+# Writer on that namespace). Creating a new namespace needs cluster-admin
+# rights, which the pipeline deliberately doesn't have.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: python-demo-app
-  namespace: demo-app
+  namespace: default
   labels:
     app.kubernetes.io/name: python-demo-app
 data:

@@ -10,7 +10,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: python-demo-app
-  namespace: demo-app
+  namespace: default
   labels:
     app.kubernetes.io/name: python-demo-app
 spec:

@@ -1,0 +1,116 @@
+# -----------------------------------------------------------------------------
+# Promote to prod: send an image that was ALREADY built, scanned and tested
+# in dev to prod, WITHOUT rebuilding it.
+#
+#   resolve (dev) ─> promote (prod, approval) ─> deploy (prod, approval, optional)
+#
+# 1. Look up the dev image for the commit you enter and get its DIGEST.
+# 2. Copy it by digest from the dev registry to the prod registry. The copy
+#    has the SAME digest, so prod runs byte-for-byte what dev ran. Rebuilding
+#    could pull newer packages and produce a different, untested image.
+# 3. Optionally deploy it to the prod cluster (only during a test window or
+#    the presentation: AKS is normally not running) with the health check.
+#
+# Jobs in the "prod" GitHub environment run only from main and only after a
+# required reviewer approves them in the run page.
+# Needs the prod infrastructure (registry acrlopezprodeus2, identity
+# id-lopez-prod-eus2-github-app) applied by terraform-azure-live.
+# -----------------------------------------------------------------------------
+
+name: Promote to prod
+
+run-name: Promote ${{ inputs.commit }} to prod${{ inputs.deploy && ' + deploy' || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA (40 characters) whose dev image to promote. Find it in the CD run.
+        type: string
+        required: true
+      deploy:
+        description: Also deploy to the prod AKS cluster (it must exist)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-prod
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Find the dev image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dev # the dev identity can read the dev registry; no approval needed to look
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - name: Check the commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Enter the full 40-character commit SHA (got '$COMMIT')."; exit 1; }
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true
+
+      - name: Get the digest of python-demo-app:${{ inputs.commit }}
+        id: digest
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          az acr login --name acrlopezdeveus2
+          digest=$(docker buildx imagetools inspect "acrlopezdeveus2.azurecr.io/python-demo-app:$COMMIT" --format '{{json .Manifest}}' | jq -r .digest)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No dev image for commit $COMMIT."; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Dev image for \`$COMMIT\`: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Promote
+    needs: resolve
+    permissions:
+      contents: read
+      id-token: write
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/promote-image.yml@v2.3.0
+    with:
+      environment: prod
+      source-registry: acrlopezdeveus2
+      target-registry: acrlopezprodeus2
+      repository: python-demo-app
+      digest: ${{ needs.resolve.outputs.digest }}
+      tags: ${{ inputs.commit }}
+    secrets: inherit # the prod environment's AZURE_* secrets
+
+  deploy:
+    name: Deploy (prod)
+    needs: promote
+    if: inputs.deploy
+    permissions:
+      contents: read
+      id-token: write
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.3.0
+    with:
+      environment: prod
+      resource-group: rg-lopez-prod-eus2
+      cluster-name: aks-lopez-prod-eus2
+      namespace: default
+      manifests-path: k8s/prod
+      deployment: python-demo-app
+      container: app
+      image: ${{ needs.promote.outputs.image }} # same digest as dev
+      health-service: python-demo-app
+      expected-commit: ${{ inputs.commit }}
+    secrets: inherit
