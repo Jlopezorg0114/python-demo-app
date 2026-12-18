@@ -24,7 +24,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy ONLY the requirements first: Docker caches this layer, so changing
 # the code doesn't reinstall every package on the next build.
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install -r requirements.txt \
+ && pip uninstall -y pip
+# pip is only needed to INSTALL; removing it from the environment that ships
+# means its bundled libraries (urllib3, msgpack...) aren't in the image.
 
 # ---- Stage 2: the image that runs -------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
@@ -38,6 +41,14 @@ ENV PATH="/opt/venv/bin:$PATH" \
     APP_ENV=production \
     PORT=8000 \
     GIT_COMMIT=${GIT_COMMIT}
+
+# Security updates for the Debian system libraries (the base image can lag
+# behind Debian's fixes), and remove the base image's own pip: the running
+# app never installs anything. The vulnerability scan in CI checks the result.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip
 
 # A dedicated user with no password and no shell: the app never runs as root.
 # A fixed numeric ID lets Kubernetes check "runAsNonRoot" without a lookup.
