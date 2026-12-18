@@ -41,7 +41,8 @@ class Settings:
 
         log_level = env.get("LOG_LEVEL", cls.log_level).upper()
         if log_level not in LOG_LEVELS:
-            raise ValueError(f"LOG_LEVEL must be one of {', '.join(LOG_LEVELS)} (got {log_level!r}).")
+            allowed = ", ".join(LOG_LEVELS)
+            raise ValueError(f"LOG_LEVEL must be one of {allowed} (got {log_level!r}).")
 
         port_text = env.get("PORT", str(cls.port))
         if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:

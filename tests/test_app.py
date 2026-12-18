@@ -61,12 +61,21 @@ def test_defaults_when_no_variables_are_set():
 
 def test_variables_override_defaults():
     s = Settings.from_env(
-        {"APP_ENV": "dev", "APP_GREETING": "Hola", "LOG_LEVEL": "debug", "PORT": "9000", "GIT_COMMIT": "deadbee"}
+        {
+            "APP_ENV": "dev",
+            "APP_GREETING": "Hola",
+            "LOG_LEVEL": "debug",
+            "PORT": "9000",
+            "GIT_COMMIT": "deadbee",
+        }
     )
-    assert (s.app_env, s.greeting, s.log_level, s.port, s.git_commit) == ("dev", "Hola", "DEBUG", 9000, "deadbee")
+    got = (s.app_env, s.greeting, s.log_level, s.port, s.git_commit)
+    assert got == ("dev", "Hola", "DEBUG", 9000, "deadbee")
 
 
-@pytest.mark.parametrize("bad", [{"LOG_LEVEL": "LOUD"}, {"PORT": "abc"}, {"PORT": "0"}, {"PORT": "70000"}])
+@pytest.mark.parametrize(
+    "bad", [{"LOG_LEVEL": "LOUD"}, {"PORT": "abc"}, {"PORT": "0"}, {"PORT": "70000"}]
+)
 def test_bad_variables_are_rejected(bad):
     with pytest.raises(ValueError):
         Settings.from_env(bad)

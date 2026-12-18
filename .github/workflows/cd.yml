@@ -1,0 +1,135 @@
+# -----------------------------------------------------------------------------
+# CD: deliver the app to DEV after every merge to main.
+#
+#   test + lint ─> build & scan ─> publish to dev ACR ─> deploy to dev AKS
+#                  (tag = commit)   (pinned by digest)    + health check
+#
+# 1. Unit tests and code quality (same as CI, on the merged code).
+# 2. Build the image ONCE, stamped with the commit (GIT_COMMIT), tagged with
+#    the full commit SHA, and scan it (Trivy). Only a passing image is saved.
+# 3. Sign in to Azure with OIDC (GitHub environment "dev", no stored
+#    password), push it to the dev registry, and get its DIGEST (sha256:...).
+# 4. If the dev AKS cluster exists: apply the manifests, set the image BY
+#    DIGEST, wait for the rollout, then check from outside that /health
+#    answers 200 and /version reports this commit. No cluster -> skipped
+#    (we only run AKS for short test windows, to save money).
+#
+# Never "latest": a tag like latest can point at a different image tomorrow;
+# a commit SHA tag plus a digest always means this exact build.
+# To send this exact image to prod, run "Promote to prod" (promote.yml).
+# -----------------------------------------------------------------------------
+
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # re-run by hand, e.g. after creating the AKS cluster
+
+permissions:
+  contents: read
+
+# One delivery at a time; a newer commit waits instead of racing.
+concurrency:
+  group: cd-dev
+  cancel-in-progress: false
+
+env:
+  # Names follow the infrastructure's naming convention (terraform-azure-live).
+  DEV_RESOURCE_GROUP: rg-lopez-dev-eus2
+  DEV_CLUSTER: aks-lopez-dev-eus2
+
+jobs:
+  test:
+    name: Tests
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.3.0
+    with:
+      python-version: "3.13"
+
+  lint:
+    name: Lint
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.3.0
+    with:
+      python-version: "3.13"
+
+  build:
+    name: Build
+    needs: [test, lint]
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.3.0
+    with:
+      image-name: python-demo-app
+      context: .
+      tag: ${{ github.sha }}
+      build-args: |
+        GIT_COMMIT=${{ github.sha }}
+      save-artifact: true # hand the scanned image to the publish job
+
+  publish:
+    name: Publish (dev)
+    needs: build
+    permissions:
+      contents: read
+      id-token: write # OIDC sign-in to Azure
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-publish.yml@v2.3.0
+    with:
+      environment: dev
+      artifact-name: ${{ needs.build.outputs.artifact-name }}
+      image-ref: ${{ needs.build.outputs.image-ref }}
+      registry-name: acrlopezdeveus2
+      repository: python-demo-app
+      tags: ${{ github.sha }}
+    secrets: inherit # the dev environment's AZURE_* secrets
+
+  # Is there a dev cluster right now? The pipeline's identity can read the
+  # cluster only while it exists (its AKS roles are created with it).
+  cluster:
+    name: Find the dev cluster
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      exists: ${{ steps.check.outputs.exists }}
+    steps:
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true # with no AKS, the identity has no role on the subscription itself
+
+      - name: Look for ${{ env.DEV_CLUSTER }}
+        id: check
+        run: |
+          if az aks show -g "$DEV_RESOURCE_GROUP" -n "$DEV_CLUSTER" --query name -o tsv >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Dev cluster found: deploying." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No dev cluster (or no access to it): deploy skipped. The image is published; run this workflow again once the cluster exists." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  deploy:
+    name: Deploy (dev)
+    needs: [publish, cluster]
+    if: needs.cluster.outputs.exists == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.3.0
+    with:
+      environment: dev
+      resource-group: rg-lopez-dev-eus2
+      cluster-name: aks-lopez-dev-eus2
+      namespace: default
+      manifests-path: k8s/dev
+      deployment: python-demo-app
+      container: app
+      image: ${{ needs.publish.outputs.image }} # pinned by digest
+      health-service: python-demo-app
+      expected-commit: ${{ github.sha }}
+    secrets: inherit

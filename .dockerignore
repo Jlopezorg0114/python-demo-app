@@ -23,6 +23,7 @@ venv/
 # Not needed to RUN the app
 tests/
 k8s/
+bootstrap/
 docs/
 *.md
 requirements-dev.txt

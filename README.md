@@ -30,6 +30,9 @@ Dockerfile            two-stage image, non-root user, health check
 .dockerignore         what never goes into the image
 .env.example          example settings for local runs
 k8s/dev/, k8s/prod/   Kubernetes manifests per environment
+pyproject.toml        pytest + Ruff settings
+.github/workflows/    ci.yml, cd.yml, promote.yml
+bootstrap/            one-time GitHub environment setup
 ```
 
 ## Settings (environment variables)
@@ -101,11 +104,13 @@ environment; stage 2 copies only that and `app/` into a clean
 
 ## 3. Kubernetes
 
-`k8s/dev/` and `k8s/prod/` hold the same four objects; prod runs 2 copies.
+`k8s/dev/` and `k8s/prod/` hold the same three objects; prod runs 2 copies.
+They go in the namespace **`default`**: the pipeline's identity may write
+only there (creating a namespace needs cluster-admin rights, which the
+pipeline deliberately doesn't have).
 
 | File | Object | Purpose |
 |---|---|---|
-| `00-namespace.yaml` | Namespace `demo-app` | Keeps the app's objects together |
 | `10-configmap.yaml` | ConfigMap | The environment variables |
 | `20-deployment.yaml` | Deployment | Runs the pods: probes on `/health`, CPU/memory limits, non-root, read-only filesystem |
 | `30-service.yaml` | Service (LoadBalancer) | Public IP, port 80 -> pods on 8000 |
@@ -115,8 +120,77 @@ the environment's Azure Container Registry, then sets it on the Deployment
 by digest. AKS pulls it with its kubelet identity (AcrPull role), so there
 are no registry passwords anywhere.
 
-## CI
+## CI/CD
 
-`.github/workflows/ci.yml` runs on every pull request: the unit tests, then
-an image build + Trivy vulnerability scan (HIGH/CRITICAL with a fix available
-fail the check). Both use the shared workflows in `github-reusable-workflows`.
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` (**CI**) | every pull request | tests, Ruff lint + format check, image build + Trivy scan. Nothing signs in to Azure |
+| `cd.yml` (**CD**) | every merge to `main` (or by hand) | the same checks, then publish to the dev registry and deploy to dev AKS with a health check |
+| `promote.yml` (**Promote to prod**) | by hand | copy a tested dev image to the prod registry by digest, optionally deploy it to prod |
+
+All jobs use the shared, versioned workflows in `github-reusable-workflows`.
+
+### CD, step by step
+
+```
+test + lint ─> build & scan ─> publish to dev ACR ─> deploy to dev AKS ─> health check
+               tag = commit     pinned by digest      (only if the        /health 200,
+                                                      cluster exists)     /version = commit
+```
+
+1. **Tests** (pytest) and **code quality** (Ruff) on the merged code.
+2. **Build once**, stamped with the commit (`GIT_COMMIT`), tagged with the
+   full commit SHA, scanned with Trivy. Only a passing image goes on.
+3. **Sign in to Azure with OIDC** as `id-lopez-dev-eus2-github-app` (GitHub
+   environment `dev`; no stored password) and **push** to `acrlopezdeveus2`.
+   The result is the image's **digest** (`sha256:...`).
+4. **Deploy** (when the dev cluster exists): apply `k8s/dev`, set the image
+   **by digest**, wait for the rollout, then call the app from outside:
+   `/health` must answer 200 and `/version` must report this commit.
+   No cluster (the normal state, to save money) → the deploy is skipped and
+   the run still passes; run CD again by hand once the cluster exists.
+
+### Immutable image versions (why not `latest`)
+
+- A **tag** is a movable label: `latest` today and `latest` tomorrow can be
+  different images, so you can't tell what is running or roll back to it.
+- Here every image is tagged with the **commit SHA** it was built from, so
+  each tag names one build of one commit, and `/version` reports it.
+- Deployments use the **digest**, the fingerprint of the image's exact bytes.
+  Even if someone re-pushed a tag, a digest can't change.
+
+### Promoting dev → prod without rebuilding
+
+Run **Actions → Promote to prod → Run workflow** with the full commit SHA
+(from the CD run) and, during an AKS window, tick **deploy**.
+
+1. **Find the dev image** for that commit and read its digest.
+2. **Promote** (environment `prod`: main only, needs approval): copy the
+   image registry-to-registry to `acrlopezprodeus2`. The workflow checks the
+   copy has the **same digest**: prod gets exactly the bytes tested in dev.
+   Rebuilding could pick up newer packages and ship an untested image.
+3. **Deploy (prod)** (optional, needs approval): same deploy + health check
+   as dev, with `k8s/prod`.
+
+Needs the prod infrastructure applied in `terraform-azure-live` first.
+
+### Azure access (one-time setup)
+
+The identities, their trust (federated credentials) and their roles are
+created by `terraform-azure-live`'s pipeline:
+
+| Identity | Roles |
+|---|---|
+| `id-lopez-dev-eus2-github-app` | AcrPush on the dev registry; with AKS: Cluster User + RBAC Writer on namespace `default` |
+| `id-lopez-prod-eus2-github-app` | the same in prod, plus AcrPull on the dev registry (to promote) |
+
+Each trusts only this repository's jobs in the GitHub environment of the
+same name. To create those environments and their secrets, run once (and
+again after prod is applied):
+
+```bash
+./bootstrap/github-environments.sh
+```
+
+It creates nothing in Azure; it reads each identity's client ID and stores
+it with the tenant and subscription IDs as environment secrets.

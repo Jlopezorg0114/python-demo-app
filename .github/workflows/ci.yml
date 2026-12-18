@@ -1,21 +1,20 @@
 # -----------------------------------------------------------------------------
-# CI: on every pull request to main (and on main after each merge).
+# CI: on every pull request to main. Checks only; nothing signs in to Azure.
 #
 #   1. Unit tests (pytest) with the pinned requirements.
-#   2. Build the Docker image and scan it for HIGH/CRITICAL vulnerabilities
+#   2. Code quality (Ruff lint + format check).
+#   3. Build the Docker image and scan it for HIGH/CRITICAL vulnerabilities
 #      that have a fix (Trivy). A finding fails the check.
 #
-# Both jobs come from the shared, versioned workflows in
-# github-reusable-workflows. Nothing here signs in to Azure; pushing the
-# image to the registry and deploying to AKS come later (Section 9).
+# After the merge, cd.yml runs the same checks again on main and then
+# publishes and deploys. All jobs come from the shared, versioned workflows
+# in github-reusable-workflows.
 # -----------------------------------------------------------------------------
 
 name: CI
 
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
 
 permissions:
@@ -28,14 +27,20 @@ concurrency:
 jobs:
   test:
     name: Tests
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.2.0
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.3.0
     with:
       python-version: "3.13" # same as the Docker image
 
+  lint:
+    name: Lint
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.3.0
+    with:
+      python-version: "3.13"
+
   image:
     name: Image
-    needs: test # don't build an image from code that fails its tests
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.2.0
+    needs: [test, lint] # don't build an image from code that fails its checks
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.3.0
     with:
       image-name: python-demo-app
       context: .
