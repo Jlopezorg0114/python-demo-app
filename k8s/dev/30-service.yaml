@@ -1,0 +1,20 @@
+# The Service gives the pods ONE stable address and spreads traffic across
+# the ready ones. Type LoadBalancer asks AKS for a public IP on its Azure load
+# balancer: users open http://<EXTERNAL-IP>/ (port 80), which reaches the
+# pods on port 8000. The AKS subnet's NSG allows TCP 80/443 from the Internet.
+# Find the IP with:  kubectl get service python-demo-app -n demo-app
+apiVersion: v1
+kind: Service
+metadata:
+  name: python-demo-app
+  namespace: demo-app
+  labels:
+    app.kubernetes.io/name: python-demo-app
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: python-demo-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

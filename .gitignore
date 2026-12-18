@@ -6,3 +6,7 @@
 __pycache__/
 .venv/
 *.pyc
+
+# Python test/tool caches
+.pytest_cache/
+.ruff_cache/

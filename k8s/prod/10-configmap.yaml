@@ -1,0 +1,15 @@
+# Settings for the app, delivered as ENVIRONMENT VARIABLES (see
+# app/config.py). Change a value here, apply, and restart the pods to use it.
+# Not for secrets: ConfigMaps are plain text.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: python-demo-app
+  namespace: demo-app
+  labels:
+    app.kubernetes.io/name: python-demo-app
+data:
+  APP_ENV: prod
+  APP_GREETING: Hello from python-demo-app on AKS (prod)
+  LOG_LEVEL: INFO
+  PORT: "8000"

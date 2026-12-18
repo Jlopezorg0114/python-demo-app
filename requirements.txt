@@ -1,0 +1,23 @@
+# Runtime dependencies: what the app needs to RUN (installed in the image).
+#
+# Direct dependencies (the ones we chose):
+#   fastapi  - the web framework
+#   uvicorn  - the server that runs it
+# Everything else below is pulled in by those two. ALL versions are pinned
+# (==), so every install, on a laptop, in CI or in Docker, gets exactly the
+# same code. To update: change fastapi/uvicorn, re-resolve in a clean venv
+# (pip install fastapi==X uvicorn==Y && pip freeze), run the tests, open a PR.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+fastapi==0.168.1
+h11==0.16.0
+idna==3.22
+opentelemetry-api==1.46.2
+pydantic==2.14.4
+pydantic_core==2.50.5
+starlette==1.10.0
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+uvicorn==0.58.0
