@@ -84,7 +84,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/promote-image.yml@v2.3.0
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/promote-image.yml@v2.3.1
     with:
       environment: prod
       source-registry: acrlopezdeveus2
@@ -101,7 +101,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.3.0
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.3.1
     with:
       environment: prod
       resource-group: rg-lopez-prod-eus2
