@@ -27,20 +27,21 @@ concurrency:
 jobs:
   test:
     name: Tests
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.4.0
     with:
       python-version: "3.13" # same as the Docker image
 
   lint:
     name: Lint
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.4.0
     with:
       python-version: "3.13"
 
   image:
     name: Image
     needs: [test, lint] # don't build an image from code that fails its checks
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.3.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.4.0
     with:
       image-name: python-demo-app
       context: .
+      arch: arm64 # same CPU type as the cluster, so PRs test the real build

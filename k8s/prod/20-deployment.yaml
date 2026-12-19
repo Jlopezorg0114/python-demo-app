@@ -30,6 +30,11 @@ spec:
         app.kubernetes.io/name: python-demo-app
     spec:
       automountServiceAccountToken: false # the app never talks to the Kubernetes API
+      # The image is built for Arm64 (linux/arm64); run it only on Arm64 nodes.
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      # No tolerations: the system pool is tainted CriticalAddonsOnly, so the
+      # app can only be scheduled on the untainted user pool (apppool).
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001 # the "app" user created in the Dockerfile

@@ -115,6 +115,15 @@ pipeline deliberately doesn't have).
 | `20-deployment.yaml` | Deployment | Runs the pods: probes on `/health`, CPU/memory limits, non-root, read-only filesystem |
 | `30-service.yaml` | Service (LoadBalancer) | Public IP, port 80 -> pods on 8000 |
 
+**Where the pods run.** The cluster has two node pools, both **Arm64**
+(`Standard_D2pls_v7`), Regular (not Spot):
+
+- `system` is tainted `CriticalAddonsOnly`, so it runs Kubernetes' own pods only.
+- `apppool` has no taint and runs the app.
+
+The Deployment has `nodeSelector: kubernetes.io/arch: arm64`, because the
+image is built for `linux/arm64`.
+
 The image is not in the files: the pipeline builds, scans and pushes it to
 the environment's Azure Container Registry, then sets it on the Deployment
 by digest. AKS pulls it with its kubelet identity (AcrPull role), so there
@@ -139,7 +148,7 @@ test + lint ─> build & scan ─> publish to dev ACR ─> deploy to dev AKS ─
 ```
 
 1. **Tests** (pytest) and **code quality** (Ruff) on the merged code.
-2. **Build once**, stamped with the commit (`GIT_COMMIT`), tagged with the
+2. **Build once** for **linux/arm64** on GitHub's native Arm runner, stamped with the commit (`GIT_COMMIT`), tagged with the
    full commit SHA, scanned with Trivy. Only a passing image goes on.
 3. **Sign in to Azure with OIDC** as `id-lopez-dev-eus2-github-app` (GitHub
    environment `dev`; no stored password) and **push** to `acrlopezdeveus2`.
