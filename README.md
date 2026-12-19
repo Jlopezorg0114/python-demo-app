@@ -116,19 +116,13 @@ pipeline deliberately doesn't have).
 | `30-service.yaml` | Service (LoadBalancer) | Public IP, port 80 -> pods on 8000 |
 
 **Where the pods run.** The cluster has two node pools, both **Arm64**
-(`Standard_D2pls_v7`):
+(`Standard_D2pls_v7`), Regular (not Spot):
 
 - `system` is tainted `CriticalAddonsOnly`, so it runs Kubernetes' own pods only.
-- `apppool` runs the app. In dev it's a **Spot** pool: cheap, but Azure can
-  evict the node at any time.
+- `apppool` has no taint and runs the app.
 
-So the Deployment has:
-
-- `nodeSelector: kubernetes.io/arch: arm64`, because the image is built for
-  `linux/arm64`;
-- a **toleration** for the Spot taint
-  `kubernetes.azure.com/scalesetpriority=spot:NoSchedule`, so the pod is
-  allowed onto the Spot node. It's harmless on prod's Regular nodes.
+The Deployment has `nodeSelector: kubernetes.io/arch: arm64`, because the
+image is built for `linux/arm64`.
 
 The image is not in the files: the pipeline builds, scans and pushes it to
 the environment's Azure Container Registry, then sets it on the Deployment
