@@ -51,6 +51,42 @@ def test_only_get_is_allowed_on_health(client):
     assert client.post("/health").status_code == 405
 
 
+# --- /admin/config: protected by a secret key ------------------------------------
+
+KEY = "test-key-not-a-real-secret"
+
+
+@pytest.fixture
+def keyed_client():
+    settings = Settings(app_env="test", git_commit="abc1234", api_key=KEY)
+    return TestClient(create_app(settings))
+
+
+def test_admin_config_with_the_right_key(keyed_client):
+    response = keyed_client.get("/admin/config", headers={"X-API-Key": KEY})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["environment"] == "test"
+    assert body["api_key_configured"] is True
+    assert KEY not in response.text  # the key itself is never returned
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}])
+def test_admin_config_without_the_right_key_is_401(keyed_client, headers):
+    assert keyed_client.get("/admin/config", headers=headers).status_code == 401
+
+
+def test_admin_config_is_503_when_no_key_is_configured(client):
+    response = client.get("/admin/config", headers={"X-API-Key": "anything"})
+    assert response.status_code == 503
+
+
+def test_api_key_is_read_from_env_and_hidden_from_repr():
+    s = Settings.from_env({"APP_API_KEY": KEY})
+    assert s.api_key == KEY
+    assert KEY not in repr(s)
+
+
 # --- Settings from environment variables -------------------------------------------
 
 

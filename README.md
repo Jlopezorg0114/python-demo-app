@@ -12,6 +12,7 @@ container on Kubernetes.
 | `GET /` | `{"message": "...", "environment": "dev"}` | people |
 | `GET /health` | `{"status": "ok"}` | Docker `HEALTHCHECK`, Kubernetes probes |
 | `GET /version` | `{"version": "0.1.0", "commit": "abc1234"}` | checking which code is running |
+| `GET /admin/config` | non-secret settings; needs header `X-API-Key` (401 without it) | showing that the Secret reached the app |
 | `GET /docs` | interactive API documentation (generated) | people |
 
 ## Layout
@@ -44,6 +45,7 @@ bootstrap/            one-time GitHub environment setup
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
 | `PORT` | `8000` | Port to listen on |
 | `GIT_COMMIT` | `unknown` | Set at image build time; shown by `/version` |
+| `APP_API_KEY` | empty | **Secret.** Key for `/admin/config`. On AKS it comes from a Kubernetes Secret; never in Git, never logged |
 
 A bad value (e.g. `LOG_LEVEL=LOUD`, `PORT=abc`) stops the app at start-up
 with a clear error. The same image runs everywhere; only these change.
@@ -104,14 +106,16 @@ environment; stage 2 copies only that and `app/` into a clean
 
 ## 3. Kubernetes
 
-`k8s/dev/` and `k8s/prod/` hold the same three objects; prod runs 2 copies.
+`k8s/dev/` and `k8s/prod/` hold the same objects; prod runs 2 copies.
 They go in the namespace **`default`**: the pipeline's identity may write
 only there (creating a namespace needs cluster-admin rights, which the
 pipeline deliberately doesn't have).
 
 | File | Object | Purpose |
 |---|---|---|
-| `10-configmap.yaml` | ConfigMap | The environment variables |
+| `05-serviceaccount.yaml` | ServiceAccount | The app's own identity in Kubernetes: no roles, token not mounted |
+| `10-configmap.yaml` | ConfigMap | The environment variables (not secret) |
+| *(created by the pipeline)* | Secret `python-demo-app-secrets` | `APP_API_KEY`, copied from the GitHub environment secret at deploy time |
 | `20-deployment.yaml` | Deployment | Runs the pods: probes on `/health`, CPU/memory limits, non-root, read-only filesystem |
 | `30-service.yaml` | Service (LoadBalancer) | Public IP, port 80 -> pods on 8000 |
 
@@ -123,6 +127,25 @@ pipeline deliberately doesn't have).
 
 The Deployment has `nodeSelector: kubernetes.io/arch: arm64`, because the
 image is built for `linux/arm64`.
+
+**The Secret is not in the files either.** Each GitHub environment (`dev`,
+`prod`) holds an encrypted secret `APP_API_KEY`. At deploy time the shared
+`k8s-deploy` workflow copies it into the Kubernetes Secret
+`python-demo-app-secrets`, and the Deployment reads it as an environment
+variable. To set or change it (a different value per environment):
+
+```
+KEY=$(openssl rand -hex 32)
+printf '%s' "$KEY" | gh secret set APP_API_KEY --env dev
+security add-generic-password -U -a "$USER" -s python-demo-app-dev-api-key -w "$KEY"
+```
+
+The last line keeps a copy in your macOS Keychain, because GitHub never
+shows a secret again. Check it works (expect 200 with the key, 401 without):
+
+```
+curl -H "X-API-Key: $(security find-generic-password -s python-demo-app-dev-api-key -w)" http://<EXTERNAL-IP>/admin/config
+```
 
 The image is not in the files: the pipeline builds, scans and pushes it to
 the environment's Azure Container Registry, then sets it on the Deployment

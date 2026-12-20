@@ -84,7 +84,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/promote-image.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/promote-image.yml@v2.6.0
     with:
       environment: prod
       source-registry: acrlopezdeveus2
@@ -101,13 +101,15 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.6.0
     with:
       environment: prod
       resource-group: rg-lopez-prod-eus2
       cluster-name: aks-lopez-prod-eus2
       namespace: default
       manifests-path: k8s/prod
+      secret-name: python-demo-app-secrets # created from the environment's GitHub secret, never in Git
+      secret-keys: APP_API_KEY
       deployment: python-demo-app
       container: app
       image: ${{ needs.promote.outputs.image }} # same digest as dev
