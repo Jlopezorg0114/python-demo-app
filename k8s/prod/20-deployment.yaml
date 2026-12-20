@@ -29,6 +29,7 @@ spec:
       labels:
         app.kubernetes.io/name: python-demo-app
     spec:
+      serviceAccountName: python-demo-app # its own identity (05-serviceaccount.yaml), no roles
       automountServiceAccountToken: false # the app never talks to the Kubernetes API
       # The image is built for Arm64 (linux/arm64); run it only on Arm64 nodes.
       nodeSelector:
@@ -51,6 +52,16 @@ spec:
           envFrom:
             - configMapRef:
                 name: python-demo-app
+          # The one SECRET setting. The Secret is created by the pipeline from
+          # the GitHub environment secret APP_API_KEY at deploy time; it's
+          # never in Git. Not optional: a missing Secret stops the pod from
+          # starting (CreateContainerConfigError) instead of running unsafely.
+          env:
+            - name: APP_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: python-demo-app-secrets
+                  key: APP_API_KEY
           # Requests: what the scheduler reserves on a node.
           # Limits: the most the container may use (memory over the limit = restart).
           resources:

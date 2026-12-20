@@ -12,12 +12,18 @@ copy .env.example.
 | LOG_LEVEL    | INFO                      | DEBUG, INFO, WARNING, ERROR, CRITICAL |
 | PORT         | 8000                      | Port the server listens on            |
 | GIT_COMMIT   | unknown                   | Commit the image was built from (set at build time) |
+| APP_API_KEY  | (empty)                   | SECRET: key for GET /admin/config   |
+
+APP_API_KEY is a secret: on AKS it comes from the Kubernetes Secret
+python-demo-app-secrets, which the pipeline creates from a GitHub
+environment secret at deploy time. It is never in Git, never logged, and
+hidden from repr() so it can't leak into an error message.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -29,6 +35,7 @@ class Settings:
     log_level: str = "INFO"
     port: int = 8000
     git_commit: str = "unknown"
+    api_key: str = field(default="", repr=False)  # secret: never printed
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
@@ -54,4 +61,5 @@ class Settings:
             log_level=log_level,
             port=int(port_text),
             git_commit=env.get("GIT_COMMIT", cls.git_commit),
+            api_key=env.get("APP_API_KEY", ""),
         )

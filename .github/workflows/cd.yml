@@ -42,20 +42,20 @@ env:
 jobs:
   test:
     name: Tests
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-test.yml@v2.6.0
     with:
       python-version: "3.13"
 
   lint:
     name: Lint
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/python-lint.yml@v2.6.0
     with:
       python-version: "3.13"
 
   build:
     name: Build
     needs: [test, lint]
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-build-scan.yml@v2.6.0
     with:
       image-name: python-demo-app
       context: .
@@ -71,7 +71,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # OIDC sign-in to Azure
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-publish.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/docker-publish.yml@v2.6.0
     with:
       environment: dev
       artifact-name: ${{ needs.build.outputs.artifact-name }}
@@ -121,13 +121,15 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.4.1
+    uses: Jlopezorg0114/github-reusable-workflows/.github/workflows/k8s-deploy.yml@v2.6.0
     with:
       environment: dev
       resource-group: rg-lopez-dev-eus2
       cluster-name: aks-lopez-dev-eus2
       namespace: default
       manifests-path: k8s/dev
+      secret-name: python-demo-app-secrets # created from the environment's GitHub secret, never in Git
+      secret-keys: APP_API_KEY
       deployment: python-demo-app
       container: app
       image: ${{ needs.publish.outputs.image }} # pinned by digest
