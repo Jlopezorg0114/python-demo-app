@@ -206,6 +206,23 @@ Run **Actions → Promote to prod → Run workflow** with the full commit SHA
 
 Needs the prod infrastructure applied in `terraform-azure-live` first.
 
+## Troubleshooting
+
+Start with `kubectl get pods -o wide`, then `kubectl describe pod -l app.kubernetes.io/name=python-demo-app` (read **Events** at the bottom) and `kubectl logs deploy/python-demo-app`.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A pod with image `python-demo-app:placeholder` in `ImagePullBackOff` | The manifests are applied before the pipeline sets the real image (first deploy, or a changed Deployment) | Nothing: the pipeline sets the image by digest a moment later and the rollout replaces it |
+| `CreateContainerConfigError`: secret "python-demo-app-secrets" not found | The Secret is missing (deployed without the pipeline) | Deploy through CD / Promote; make sure the environment has `APP_API_KEY` |
+| `/admin/config` answers **503** | No `APP_API_KEY` in the pod | Same as above, then restart: `kubectl rollout restart deploy/python-demo-app` (needs write access) |
+| `/admin/config` answers **401** | Missing or wrong key, or the other environment's key | Use the key for that environment: `security find-generic-password -s python-demo-app-<env>-api-key -w` |
+| Pod **Pending**: "didn't match Pod's node affinity/selector" or "untolerated taint" | Only the Arm64 `apppool` may run the app; the system pool is tainted | Check `az aks nodepool list ...`: `apppool` must exist with nodes |
+| One startup-probe "connection refused" right after start | The app needs a second to open its port | Normal; the startup probe allows 30 s |
+| `kubectl get nodes` / `get secret`: **Forbidden** | AKS RBAC Reader covers namespaced objects only and never Secrets | By design (least privilege). Nodes: `az aks nodepool list -g <rg> --cluster-name <cluster> -o table` |
+| CD says "No dev cluster ... deploy skipped" | AKS isn't running | Expected outside AKS windows; run CD again once the cluster exists |
+| Promote fails: "Enter the full 40-character commit SHA" | A short SHA was entered | `git rev-parse HEAD` on `main`, or copy it from the CD run |
+| Trivy fails the build with HIGH findings | Outdated OS packages or libraries in the image | The Dockerfile upgrades OS packages and removes pip; rebuild picks up fixes |
+
 ### Azure access (one-time setup)
 
 The identities, their trust (federated credentials) and their roles are
